@@ -65,6 +65,9 @@ void gui_show_text(struct gui_t *gui, kx_text *text);
 
 void gui_show_msg(struct gui_t *gui, const char *text);
 
+/* Status line at the bottom left of the menu screen (NULL or "" clears it) */
+void gui_set_status(const char *text);
+
 /* Boot splash */
 void gui_splash(struct gui_t *gui);
 

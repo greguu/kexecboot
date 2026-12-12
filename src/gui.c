@@ -234,6 +234,26 @@ struct gui_t *gui_init(int angle)
 }
 
 
+/* Status line, bottom left, opposite the version tag */
+static char gui_status[96];
+
+void gui_set_status(const char *text)
+{
+	snprintf(gui_status, sizeof(gui_status), "%s", text ? text : "");
+}
+
+static void draw_status(struct gui_t *gui, const char *text)
+{
+	static int w, h;
+
+	if (!text || !*text)
+		return;
+	fb_text_size(&w, &h, DEFAULT_FONT, text);
+	fb_draw_text(gui->x + LYT_MENU_AREA_LEFT,
+			gui->y + LYT_MENU_FRAME_TOP + LYT_MENU_FRAME_HEIGHT + (LYT_FTR_HEIGHT - h)/2,
+			CLR_BG_TEXT, DEFAULT_FONT, text);
+}
+
 /* Destroy gui */
 void gui_destroy(struct gui_t *gui)
 {
@@ -419,6 +439,7 @@ void gui_show_menu(struct gui_t *gui, kx_menu *menu)
 		draw_slot(gui, ml->list[j], i, slotheight, j == cur_no);
 	}
 
+	draw_status(gui, gui_status);
 	fb_render();
 }
 
@@ -431,9 +452,13 @@ void gui_show_text(struct gui_t *gui, kx_text *text)
 	int max_x, max_y;
 
 	draw_background(gui, "KEXECBOOT");
+	draw_status(gui, "Enter / Esc: back");
 
 	/* No text to show */
-	if ((!text) || (text->rows->fill <= 1)) return;
+	if ((!text) || (text->rows->fill <= 1)) {
+		fb_render();
+		return;
+	}
 
 	/* Size constraints */
 	max_x = gui->x + LYT_MENU_AREA_LEFT + LYT_MENU_AREA_WIDTH;

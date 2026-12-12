@@ -59,7 +59,7 @@
 
 #define PREPEND_MOUNTPATH(string) MOUNTPOINT""string
 
-#define MAX_LOAD_ARGV_NR	(12 + 1)
+#define MAX_LOAD_ARGV_NR	(16 + 1)
 #define MAX_EXEC_ARGV_NR	(3 + 1)
 #define MAX_ARG_LEN		256
 
@@ -259,6 +259,66 @@ static int check_for_ubi(struct boot_item_t *item,
 }
 
 
+#ifndef KX_NO_APPENDED_DTB
+/*
+ * kexec passes the DTB of the running (kexecboot) kernel to the new kernel
+ * unless --dtb is given, and a DTB passed that way can win over the DTB
+ * appended to the new zImage. A DTB of the kexecboot kernel is for the
+ * kexecboot kernel only, so a kernel image with its own appended DTB must
+ * get that one. Cut it out of the image into a file and return its path, or
+ * NULL if the image has no appended DTB.
+ * Build without it with -DKX_NO_APPENDED_DTB.
+ */
+#define KX_APPENDED_DTB_FILE	"/kx-appended.dtb"
+#define ZIMAGE_MAGIC_OFF	0x24
+#define ZIMAGE_MAGIC		0x016f2818
+#define FDT_MAGIC_BE		0xedfe0dd0	/* 0xd00dfeed, read as little endian */
+
+static char *extract_appended_dtb(const char *kernel_file)
+{
+	unsigned int hdr[12], fdt[2], size, total;
+	unsigned char *buf;
+	int fd, out;
+	ssize_t n;
+	char *res = NULL;
+
+	fd = open(kernel_file, O_RDONLY);
+	if (fd < 0)
+		return NULL;
+	if (read(fd, hdr, sizeof(hdr)) != (ssize_t)sizeof(hdr) ||
+	    hdr[ZIMAGE_MAGIC_OFF / 4] != ZIMAGE_MAGIC)
+		goto out_close;
+	/* zImage start/end words, the decompressor image length is end - start */
+	size = hdr[0x2c / 4] - hdr[0x28 / 4];
+	if (lseek(fd, size, SEEK_SET) != (off_t)size ||
+	    read(fd, fdt, sizeof(fdt)) != (ssize_t)sizeof(fdt) ||
+	    fdt[0] != FDT_MAGIC_BE)
+		goto out_close;
+	total = __builtin_bswap32(fdt[1]);
+	if (total < 64 || total > (1u << 20))
+		goto out_close;
+	buf = malloc(total);
+	if (!buf)
+		goto out_close;
+	if (lseek(fd, size, SEEK_SET) != (off_t)size)
+		goto out_free;
+	n = read(fd, buf, total);
+	if (n != (ssize_t)total)
+		goto out_free;
+	out = open(KX_APPENDED_DTB_FILE, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+	if (out < 0)
+		goto out_free;
+	if (write(out, buf, total) == (ssize_t)total)
+		res = strdup(KX_APPENDED_DTB_FILE);
+	close(out);
+out_free:
+	free(buf);
+out_close:
+	close(fd);
+	return res;
+}
+#endif
+
 void start_kernel(struct params_t *params, int choice)
 {
 	int n, idx, u;
@@ -414,19 +474,44 @@ void start_kernel(struct params_t *params, int choice)
 		}
 	}
 
-	add_cmd_option(load_argv, "--dtb=", item->dtbpath, &idx);
-	add_cmd_option(load_argv, "--initrd=", item->initrd, &idx);
-	add_cmd_option(load_argv, NULL, item->kernelpath, &idx);
-
-	for(u = 0; u < idx; u++) {
-		DPRINTF("load_argv[%d]: %s", u, load_argv[u]);
-	}
-
 	/* Mount boot device */
 	if ( -1 == mount(mount_dev, mount_point, mount_fstype,
 			MS_RDONLY, NULL) ) {
 		perror("Can't mount boot device");
 		exit(-1);
+	}
+
+	add_cmd_option(load_argv, "--dtb=", item->dtbpath, &idx);
+#ifndef KX_NO_APPENDED_DTB
+	if (!item->dtbpath && item->kernelpath) {
+		/* No DTB= in boot.cfg: use the DTB appended to the kernel, if any */
+		char kfile[512];
+		char *adtb;
+
+		snprintf(kfile, sizeof(kfile), "%s%s", mount_point, item->kernelpath);
+		adtb = extract_appended_dtb(kfile);
+		if (adtb) {
+			log_msg(lg, "Using the DTB appended to the kernel");
+			char *arg = malloc(strlen(adtb) + sizeof("--dtb="));
+
+			if (arg) {
+				strcpy(arg, "--dtb=");
+				strcat(arg, adtb);
+				load_argv[idx++] = arg;
+			}
+			free(adtb);
+		} else {
+			log_msg(lg, "No DTB= and no appended DTB: kexec passes the kexecboot DTB");
+		}
+	} else if (item->dtbpath) {
+		log_msg(lg, "Using DTB %s", item->dtbpath);
+	}
+#endif
+	add_cmd_option(load_argv, "--initrd=", item->initrd, &idx);
+	add_cmd_option(load_argv, NULL, item->kernelpath, &idx);
+
+	for(u = 0; u < idx; u++) {
+		DPRINTF("load_argv[%d]: %s", u, load_argv[u]);
 	}
 
 	/* Load kernel */
@@ -833,7 +918,7 @@ int do_init(void)
 
 int do_rescan(struct params_t *params)
 {
-	int i;
+	int i, rc;
 
 	/* Clean top menu level except system menu item */
 	/* FIXME should be done by some function from menu module */
@@ -861,7 +946,11 @@ int do_rescan(struct params_t *params)
 	params->bootcfg = NULL;
 	scan_devices(params);
 
-	return fill_menu(params);
+	/* Show the result in the main view, not in a log view or submenu */
+	params->context = KX_CTX_MENU;
+	rc = fill_menu(params);
+	params->menu->current = params->menu->top;
+	return rc;
 }
 
 
@@ -912,6 +1001,49 @@ static int select_default_item(struct params_t *params)
 #define RESCAN_TRIES_MAX	12
 static int rescan_tries;
 
+/* Seconds left before the autoboot action, 0 when no countdown runs */
+static int countdown;
+
+/* Index of the top-level menu item that autoboot starts */
+static unsigned int autoboot_item(struct params_t *params)
+{
+	kx_menu_level *ml = params->menu->top;
+	struct bootconf_t *bc = params->bootcfg;
+	unsigned int i, k;
+
+	if (bc && bc->default_item) {
+		for (i = 0; i < bc->fill; i++) {
+			if (bc->list[i] != bc->default_item)
+				continue;
+			for (k = 0; k < ml->count; k++)
+				if (ml->list[k] && ml->list[k]->id == (kx_menu_id)(A_DEVICES + i))
+					return k;
+		}
+	}
+	return 1;
+}
+
+/* Status line text for the countdown */
+static void update_status(struct params_t *params)
+{
+#ifdef USE_FBMENU
+	char buf[96];
+
+	if (countdown <= 0) {
+		gui_set_status(NULL);
+	} else if (params->menu->top->count > 1) {
+		kx_menu_item *mi = params->menu->top->list[autoboot_item(params)];
+
+		snprintf(buf, sizeof(buf), "Booting %.24s in %d s...",
+				mi && mi->label ? mi->label : "kernel", countdown);
+		gui_set_status(buf);
+	} else {
+		snprintf(buf, sizeof(buf), "Rescan in %d s...", countdown);
+		gui_set_status(buf);
+	}
+#endif
+}
+
 /* Process menu context 
  * Return 0 to select, <0 to raise error, >0 to continue
  */
@@ -948,7 +1080,8 @@ int process_ctx_menu(struct params_t *params, int action) {
 		menu->current = menu->current->current->submenu;
 		break;
 	case A_PARENTMENU:
-		menu->current = menu->current->parent;
+		if (menu->current->parent)
+			menu->current = menu->current->parent;
 		break;
 
 	case A_REBOOT:
@@ -1043,6 +1176,7 @@ int process_ctx_menu(struct params_t *params, int action) {
 /* Draw menu context */
 void draw_ctx_menu(struct params_t *params)
 {
+	update_status(params);
 #ifdef USE_FBMENU
 	gui_show_menu(params->gui, params->menu);
 #endif
@@ -1067,11 +1201,16 @@ int process_ctx_textview(struct params_t *params, int action) {
 		if (lg->current_line_no + 1 < lg->rows->fill) ++lg->current_line_no;
 		break;
 	case A_SELECT:
+	case A_PARENTMENU:	/* Esc */
 		/* Rewind log view to top. This should make log view usable
 		 * on devices with 2 buttons only (DOWN and SELECT)
 		 */
 		lg->current_line_no = 0;
 		params->context = KX_CTX_MENU;
+		break;
+	case A_RESCAN:
+		lg->current_line_no = 0;
+		rc = process_ctx_menu(params, A_RESCAN);
 		break;
 	case A_EXIT:
 		if (initmode) break;	// don't exit if we are init
@@ -1105,16 +1244,34 @@ int do_main_loop(struct params_t *params, kx_inputs *inputs)
 
 	/* Start with menu context */
 	params->context = KX_CTX_MENU;
+	countdown = tmo;
 	draw_ctx_menu(params);
 
 	/* Event loop */
 	do {
-		/* Read events */
-		action = inputs_process(inputs, tmo);
+		/* Read events; with a countdown wake up every second */
+		action = inputs_process(inputs, countdown > 0 ? 1 : 0);
+
+		if (A_TIMEOUT == action && countdown > 1) {
+			/* One second tick: update the status line */
+			--countdown;
+			if (KX_CTX_MENU == params->context)
+				draw_ctx_menu(params);
+			rc = 1;
+			continue;
+		}
+
+		if (A_TIMEOUT == action) {
+			log_msg(lg, "Timeout reached!");
+			countdown = tmo;	/* next round, if no boot item is found */
+		}
+
 		if (action != A_NONE) {
 			/* Any key cancels autoboot */
-			if (A_TIMEOUT != action)
+			if (A_TIMEOUT != action) {
 				tmo = 0;
+				countdown = 0;
+			}
 
 			/* Process events in current context */
 			switch (params->context) {
