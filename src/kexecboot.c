@@ -1160,11 +1160,6 @@ int main(int argc, char **argv)
 
 	log_msg(lg, "FB angle is %d, tty is %s", cfg.angle, cfg.ttydev);
 
-#ifdef USE_DELAY
-	/* extra delay for initializing slow SD/CF */
-	sleep(USE_DELAY);
-#endif
-
 	int no_ui = 1;	/* UI presence flag */
 #ifdef USE_FBMENU
 	params.gui = NULL;
@@ -1194,6 +1189,11 @@ int main(int argc, char **argv)
 	}
 #endif
 	if (no_ui) exit(-1); /* Exit if no one UI was initialized */
+
+#ifdef USE_DELAY
+	/* extra delay (after the UI: the splash stays visible meanwhile) for initializing slow SD/CF */
+	sleep(USE_DELAY);
+#endif
 	
 	params.menu = build_menu(&params);
 	params.bootcfg = NULL;
