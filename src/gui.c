@@ -210,7 +210,7 @@ void draw_background(struct gui_t *gui, const char *text)
 void draw_slot(struct gui_t *gui, kx_menu_item *item, int slot, int height,
 		int iscurrent)
 {
-	static kx_rgba cbg, cpad, ctext, cline;
+	static kx_rgba cbg, cpad, ctext, cline, cdesc;
 	static int slot_top, w, h, h2;
 	
 	if (!iscurrent) {
@@ -218,11 +218,13 @@ void draw_slot(struct gui_t *gui, kx_menu_item *item, int slot, int height,
 		cpad =  CLR_MNI_PAD;
 		ctext = CLR_MNI_TEXT;
 		cline = CLR_MNI_LINE;
+		cdesc = CLR_MNI_DESC;
 	} else {
 		cbg =   CLR_SMNI_BG;
 		cpad =  CLR_SMNI_PAD;
 		ctext = CLR_SMNI_TEXT;
 		cline = CLR_SMNI_LINE;
+		cdesc = CLR_SMNI_DESC;
 	}
 	
 #ifdef USE_ICONS
@@ -276,7 +278,7 @@ void draw_slot(struct gui_t *gui, kx_menu_item *item, int slot, int height,
 		/* Draw description right aligned */
 		fb_draw_text(gui->x + LYT_MENU_AREA_LEFT + LYT_MENU_AREA_WIDTH - w - 3,
 				slot_top + LYT_MNI_PAD_TOP + h2 + 1,
-				cline, DEFAULT_FONT, item->description);
+				cdesc, DEFAULT_FONT, item->description);
 	}
 
 	/* Draw something to show that here is submenu available *
