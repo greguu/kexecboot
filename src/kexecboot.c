@@ -26,6 +26,11 @@
 #include <unistd.h>
 #include <sys/mount.h>
 #include <ctype.h>
+#include <dirent.h>
+#include <fcntl.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
+#include <linux/fb.h>
 #include <errno.h>
 #include <sys/reboot.h>
 #include <sys/types.h>
@@ -101,6 +106,59 @@ static int kxb_echo_state = 0;
 static void atexit_restore_terminal(void)
 {
 	setup_terminal(kxb_ttydev, &kxb_echo_state, 0);
+}
+
+/*
+ * Hide the transition to the next kernel: clear the framebuffer and
+ * switch the backlight off. The LCD controller keeps scanning the old
+ * framebuffer memory while the new kernel boots (and overwrites it) until
+ * its own framebuffer driver takes over; without this the user sees white
+ * and corrupted pixels. The next kernel sets the backlight again.
+ * The GUI (and its framebuffer state) is already destroyed here, so the
+ * device is opened again.
+ */
+static void blank_display_for_kexec(void)
+{
+	const char base[] = "/sys/class/backlight";
+	struct fb_fix_screeninfo fix;
+	struct fb_var_screeninfo var;
+	char path[300];
+	struct dirent *de;
+	DIR *dir;
+	FILE *f;
+	void *map;
+	int fd;
+
+	fd = open("/dev/fb0", O_RDWR);
+	if (fd >= 0) {
+		if (0 == ioctl(fd, FBIOGET_FSCREENINFO, &fix) &&
+		    0 == ioctl(fd, FBIOGET_VSCREENINFO, &var)) {
+			size_t len = (size_t)fix.line_length * var.yres;
+
+			map = mmap(NULL, len, PROT_READ | PROT_WRITE,
+					MAP_SHARED, fd, 0);
+			if (map != MAP_FAILED) {
+				memset(map, 0, len);
+				munmap(map, len);
+			}
+		}
+		close(fd);
+	}
+
+	dir = opendir(base);
+	if (NULL == dir)
+		return;
+	while (NULL != (de = readdir(dir))) {
+		if ('.' == de->d_name[0])
+			continue;
+		snprintf(path, sizeof(path), "%s/%s/brightness", base, de->d_name);
+		f = fopen(path, "w");
+		if (f) {
+			fputs("0\n", f);
+			fclose(f);
+		}
+	}
+	closedir(dir);
 }
 
 static void add_cmd_option(char **load_argv,
@@ -397,6 +455,7 @@ void start_kernel(struct params_t *params, int choice)
 			exec_argv[1], exec_argv[2], exec_argv[3]);
 
 	/* Boot new kernel */
+	blank_display_for_kexec();
 	execve(exec_argv[0], (char *const *)exec_argv, envp);
 
 free:
