@@ -908,6 +908,10 @@ static int select_default_item(struct params_t *params)
 	return 0;
 }
 
+/* Automatic rescans while the menu has no boot item (5 s apart with the default timeout) */
+#define RESCAN_TRIES_MAX	12
+static int rescan_tries;
+
 /* Process menu context 
  * Return 0 to select, <0 to raise error, >0 to continue
  */
@@ -1014,6 +1018,17 @@ int process_ctx_menu(struct params_t *params, int action) {
 				menu_item_select(menu, 1);	/* and switch to next item */
 			}
 			rc = 0;
+		} else if (rescan_tries < RESCAN_TRIES_MAX) {
+			/* Nothing to boot yet: slow devices (CF card adapters need
+			 * several seconds) show up after the first scan. Look again. */
+			++rescan_tries;
+			log_msg(lg, "No boot items yet, rescan %d/%d",
+					rescan_tries, RESCAN_TRIES_MAX);
+			if (-1 == do_rescan(params)) {
+				log_msg(lg, "Rescan failed");
+				return -1;
+			}
+			menu = params->menu;
 		}
 		break;
 
