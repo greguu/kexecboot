@@ -300,8 +300,10 @@ int inputs_process_evdev(int fd)
 			evt.type, evt.code, evt.code, evt.value);
 #endif
 
-	/* EV_KEY event actions */
-	if ((EV_KEY == evt.type) && (0 != evt.value)) {
+	/* EV_KEY event actions. Only the press (value 1) counts: the auto-repeat
+	 * events (value 2) of a slightly long key press moved the selection by
+	 * two rows. */
+	if ((EV_KEY == evt.type) && (1 == evt.value)) {
 		switch (evt.code) {
 		case KEY_UP:
 		case KEY_VOLUMEUP:
@@ -317,6 +319,9 @@ int inputs_process_evdev(int fd)
 			action = A_REBOOT;
 			break;
 #endif
+		case KEY_ESC:	/* back: leave the log view */
+			action = A_PARENTMENU;
+			break;
 		case KEY_S:	/* reScan */
 			action = A_RESCAN;
 			break;
@@ -383,10 +388,8 @@ enum actions_t inputs_process(kx_inputs *inputs, int timeout_sec)
 			return A_ERROR;
 		}
 	} else if (0 == nready) {	// timeout reached
-		if (timeout_sec > 0) {
-			log_msg(lg, "Timeout reached!");
+		if (timeout_sec > 0)
 			return A_TIMEOUT;
-		}
 		return A_NONE;
 	}
 
