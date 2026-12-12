@@ -270,11 +270,24 @@ int inputs_preprocess(kx_inputs *inputs)
 	return 0;
 }
 
+/*
+ * Kernel ABI layout of struct input_event. The libc struct (klibc, musl)
+ * has a 64-bit timeval and is 24 bytes on ARM, but 32-bit kernels
+ * deliver 16-byte events (two unsigned longs for the time stamp).
+ */
+struct kx_input_event {
+	unsigned long sec;
+	unsigned long usec;
+	uint16_t type;
+	uint16_t code;
+	int32_t value;
+};
+
 int inputs_process_evdev(int fd)
 {
 	int nready;
 	enum actions_t action = A_NONE;
-	struct input_event evt;
+	struct kx_input_event evt;
 
 	/* Read one event */
 	nready = read(fd, &evt, sizeof(evt));
