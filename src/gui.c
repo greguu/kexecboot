@@ -32,6 +32,97 @@
 
 #include "../res/theme-gui.h"
 
+#include <stdio.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/utsname.h>
+#include "../res/splash-config.h"
+#include "../res/splash.h"
+
+static void splash_op_rect(int x, int y, int w, int h, unsigned int c)
+{
+	fb_draw_rect(x, y, w, h, c);
+}
+
+static void splash_op_text(int x, int y, unsigned int c, const char *s)
+{
+	fb_draw_text(x, y, c, DEFAULT_FONT, s);
+}
+
+static void splash_op_size(int *w, int *h, const char *s)
+{
+	fb_text_size(w, h, DEFAULT_FONT, s);
+}
+
+/* Read a device tree property (NUL terminated string) into buf */
+static int splash_dt_string(const char *name, char *buf, size_t len)
+{
+	static const char *const dirs[] = {
+		"/sys/firmware/devicetree/base/", "/proc/device_tree/"
+	};
+	char path[96];
+	ssize_t n;
+	int i, fd;
+
+	for (i = 0; i < 2; i++) {
+		snprintf(path, sizeof(path), "%s%s", dirs[i], name);
+		fd = open(path, O_RDONLY);
+		if (fd < 0)
+			continue;
+		n = read(fd, buf, len - 1);
+		close(fd);
+		if (n > 0) {
+			buf[n] = '\0';
+			return 0;
+		}
+	}
+	return -1;
+}
+
+/* Show the boot splash (see splash/splash.sh): text only, black background */
+void gui_splash(struct gui_t *gui)
+{
+	static const struct splash_ops ops = {
+		splash_op_rect, splash_op_text, splash_op_size
+	};
+	char model[96], compat[96];
+	const char *kver, *mdl, *code;
+	struct utsname un;
+
+#ifdef SPLASH_KERNEL_VERSION
+	kver = SPLASH_KERNEL_VERSION;
+#else
+	kver = (uname(&un) == 0) ? un.release : "unknown";
+#endif
+
+	/* Model and codename: device tree "model" and first "compatible" */
+	mdl = SPLASH_MODEL;
+	if (!mdl[0]) {
+		if (splash_dt_string("model", model, sizeof(model)) == 0)
+			mdl = model;
+		else
+			mdl = "Sharp Zaurus";
+	}
+	code = SPLASH_CODENAME;
+	if (!code[0]) {
+		code = "unknown";
+		if (splash_dt_string("compatible", compat, sizeof(compat)) == 0) {
+			if (!strcmp(compat, "sharp,borzoi"))
+				code = "Borzoi / Terrier";
+			else if (!strcmp(compat, "sharp,spitz"))
+				code = "Spitz";
+			else if (!strcmp(compat, "sharp,akita"))
+				code = "Akita";
+			else if (!strncmp(compat, "sharp,", 6))
+				code = compat + 6;
+		}
+	}
+
+	splash_draw(&ops, fb.width, fb.height, SPLASH_THEME,
+			mdl, code, SPLASH_KEXECBOOT_VERSION, kver);
+	fb_render();
+}
+
 
 /* Draw background with logo */
 void draw_background_low(struct gui_t *gui)

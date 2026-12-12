@@ -65,6 +65,9 @@ void gui_show_text(struct gui_t *gui, kx_text *text);
 
 void gui_show_msg(struct gui_t *gui, const char *text);
 
+/* Boot splash */
+void gui_splash(struct gui_t *gui);
+
 /* Clear screen */
 void gui_clear(struct gui_t *gui);
 

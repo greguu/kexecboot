@@ -1172,7 +1172,10 @@ int main(int argc, char **argv)
 		params.gui = gui_init(cfg.angle);
 		if (NULL == params.gui) {
 			log_msg(lg, "Can't initialize GUI");
-		} else no_ui = 0;
+		} else {
+			no_ui = 0;
+			gui_splash(params.gui);
+		}
 	}
 #endif
 #ifdef USE_TEXTUI
