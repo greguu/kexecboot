@@ -34,9 +34,7 @@ enum actions_t {
 	A_RESCAN,
 	A_DEBUG,
 	A_SELECT,
-#ifdef USE_TIMEOUT
 	A_TIMEOUT,
-#endif
 #ifdef USE_NUMKEYS
 	A_KEY0,
 	A_KEY1,
@@ -87,7 +85,8 @@ void inputs_close(kx_inputs *inputs);
 int inputs_preprocess(kx_inputs *inputs);
 
 /* Read and process events */
-enum actions_t inputs_process(kx_inputs *inputs);
+/* timeout: seconds to wait before A_TIMEOUT is returned, 0 - never */
+enum actions_t inputs_process(kx_inputs *inputs, int timeout_sec);
 
 
 #endif //_HAVE_EVDEVS_H_

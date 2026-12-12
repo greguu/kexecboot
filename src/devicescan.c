@@ -77,7 +77,7 @@ struct bootconf_t *create_bootcfg(unsigned int size)
 	bc->size = size;
 	bc->fill = 0;
 
-	bc->timeout = 0;
+	bc->timeout = -1;	/* not set in any config file */
 	bc->default_item = NULL;
 	bc->ui = GUI;
 	bc->debug = 0;
@@ -145,7 +145,7 @@ int addto_bootcfg(struct bootconf_t *bc, struct device_t *dev,
 		bc->list[bc->fill] = bi;
 
 		if (cfgdata->ui != bc->ui)	bc->ui = cfgdata->ui;
-		if (cfgdata->timeout > 0)	bc->timeout = cfgdata->timeout;
+		if (cfgdata->timeout >= 0)	bc->timeout = cfgdata->timeout;
 		if (cfgdata->debug > 0)		bc->debug = cfgdata->debug;
 
 		++bc->fill;

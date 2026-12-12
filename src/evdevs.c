@@ -358,7 +358,7 @@ int inputs_process_evdev(int fd)
 
 
 /* Read and process events */
-enum actions_t inputs_process(kx_inputs *inputs)
+enum actions_t inputs_process(kx_inputs *inputs, int timeout_sec)
 {
 	fd_set fds;
 	int i, fd, nready;
@@ -366,11 +366,8 @@ enum actions_t inputs_process(kx_inputs *inputs)
 	struct timeval timeout;
 
 	timeout.tv_usec = 0;
-#ifdef USE_TIMEOUT
-	timeout.tv_sec = USE_TIMEOUT;
-#else
-	timeout.tv_sec = 60;	// exit after timeout to allow to do something above
-#endif
+	/* Without autoboot timeout wake up every 60 s to allow to do something above */
+	timeout.tv_sec = (timeout_sec > 0) ? timeout_sec : 60;
 
 	if (0 == inputs->count) return A_ERROR;		/* A_EXIT ? */
 
@@ -386,12 +383,11 @@ enum actions_t inputs_process(kx_inputs *inputs)
 			return A_ERROR;
 		}
 	} else if (0 == nready) {	// timeout reached
-#ifdef USE_TIMEOUT
-		log_msg(lg, "Timeout reached!");
-		return A_TIMEOUT;
-#else
+		if (timeout_sec > 0) {
+			log_msg(lg, "Timeout reached!");
+			return A_TIMEOUT;
+		}
 		return A_NONE;
-#endif
 	}
 
 	/* Check fds */

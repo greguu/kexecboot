@@ -865,6 +865,49 @@ int do_rescan(struct params_t *params)
 }
 
 
+/* Seconds before the default item is booted: TIMEOUT from boot.cfg,
+ * else the compiled-in default (--enable-timeout), else 0 (disabled) */
+static int autoboot_timeout(struct params_t *params)
+{
+	int t = -1;
+
+	if (params->bootcfg)
+		t = params->bootcfg->timeout;
+	if (t < 0) {
+#ifdef USE_TIMEOUT
+		t = USE_TIMEOUT;
+#else
+		t = 0;
+#endif
+	}
+	return t;
+}
+
+/* Make the item marked with DEFAULT in boot.cfg the current top-level menu
+ * item. Return 1 on success, 0 if there is no default item. */
+static int select_default_item(struct params_t *params)
+{
+	kx_menu_level *ml = params->menu->top;
+	struct bootconf_t *bc = params->bootcfg;
+	unsigned int i, k;
+
+	if (NULL == bc || NULL == bc->default_item)
+		return 0;
+
+	for (i = 0; i < bc->fill; i++) {
+		if (bc->list[i] != bc->default_item)
+			continue;
+		for (k = 0; k < ml->count; k++) {
+			if (ml->list[k] && ml->list[k]->id == (kx_menu_id)(A_DEVICES + i)) {
+				ml->current_no = k;
+				ml->current = ml->list[k];
+				return 1;
+			}
+		}
+	}
+	return 0;
+}
+
 /* Process menu context 
  * Return 0 to select, <0 to raise error, >0 to continue
  */
@@ -963,16 +1006,16 @@ int process_ctx_menu(struct params_t *params, int action) {
 		rc = -1;
 		break;
 
-#ifdef USE_TIMEOUT
-	case A_TIMEOUT:		// timeout was reached - boot 1st kernel if exists
+	case A_TIMEOUT:		// timeout was reached - boot the default or the 1st kernel
 		menu->current = menu->top;		/* go top-level menu */
 		if (menu->current->count > 1) {
-			menu_item_select(menu, 0);	/* choose first item */
-			menu_item_select(menu, 1);	/* and switch to next item */
+			if (!select_default_item(params)) {
+				menu_item_select(menu, 0);	/* choose first item */
+				menu_item_select(menu, 1);	/* and switch to next item */
+			}
 			rc = 0;
 		}
 		break;
-#endif
 
 	default:
 		if (menu_action >= A_DEVICES) rc = 0;
@@ -1041,6 +1084,9 @@ int do_main_loop(struct params_t *params, kx_inputs *inputs)
 {
 	int rc = 0;
 	int action;
+	int tmo = autoboot_timeout(params);
+
+	log_msg(lg, "Autoboot timeout: %d s", tmo);
 
 	/* Start with menu context */
 	params->context = KX_CTX_MENU;
@@ -1049,8 +1095,11 @@ int do_main_loop(struct params_t *params, kx_inputs *inputs)
 	/* Event loop */
 	do {
 		/* Read events */
-		action = inputs_process(inputs);
+		action = inputs_process(inputs, tmo);
 		if (action != A_NONE) {
+			/* Any key cancels autoboot */
+			if (A_TIMEOUT != action)
+				tmo = 0;
 
 			/* Process events in current context */
 			switch (params->context) {

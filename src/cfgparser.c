@@ -75,7 +75,7 @@ kx_cfg_section *cfg_section_new(struct cfgdata_t *cfgdata)
 
 void init_cfgdata(struct cfgdata_t *cfgdata)
 {
-	cfgdata->timeout = 0;
+	cfgdata->timeout = -1;	/* not set */
 	cfgdata->ui = GUI;
 	cfgdata->debug = 0;
 	cfgdata->current = NULL;
