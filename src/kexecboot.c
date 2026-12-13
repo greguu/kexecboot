@@ -25,6 +25,7 @@
 #include <linux/input.h>
 #include <unistd.h>
 #include <sys/mount.h>
+#include <sys/wait.h>
 #include <ctype.h>
 #include <dirent.h>
 #include <fcntl.h>
@@ -518,9 +519,15 @@ void start_kernel(struct params_t *params, int choice)
 
 	/* Load kernel */
 	n = fexecw(load_argv[0], (char *const *)load_argv, envp);
-	if (-1 == n) {
-		perror("Kexec can't load kernel");
-		exit(-1);
+	/* fexecw() returns the wait status: a failed load is a non-zero exit */
+	if (-1 == n || !WIFEXITED(n) || WEXITSTATUS(n) != 0) {
+		fprintf(stderr, "kexecboot: kexec could not load the kernel (status %d), "
+				"check the kernel and DTB= paths in boot.cfg. "
+				"Power cycle to return to the menu.\n", n);
+		umount(mount_point);
+		dispose(cmdline_arg);
+		sleep(60);
+		exit(1);
 	}
 
 	umount(mount_point);
