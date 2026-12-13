@@ -485,11 +485,10 @@ void start_kernel(struct params_t *params, int choice)
 #ifndef KX_NO_APPENDED_DTB
 	if (!item->dtbpath && item->kernelpath) {
 		/* No DTB= in boot.cfg: use the DTB appended to the kernel, if any */
-		char kfile[512];
 		char *adtb;
 
-		snprintf(kfile, sizeof(kfile), "%s%s", mount_point, item->kernelpath);
-		adtb = extract_appended_dtb(kfile);
+		/* kernelpath already starts with MOUNTPOINT (cfgparser set_path) */
+		adtb = extract_appended_dtb(item->kernelpath);
 		if (adtb) {
 			log_msg(lg, "Using the DTB appended to the kernel");
 			char *arg = malloc(strlen(adtb) + sizeof("--dtb="));
