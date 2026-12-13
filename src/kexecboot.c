@@ -460,7 +460,10 @@ void start_kernel(struct params_t *params, int choice)
 				strcat(cmdline_arg, params->cfg->mtdparts);
 			}
 
-			if (params->cfg->fbcon) {
+			/* An fbcon= in the entry's APPEND wins over the global one */
+			if (params->cfg->fbcon &&
+			    !(item->cmdline_append &&
+			      strstr(item->cmdline_append, "fbcon="))) {
 				strcat(cmdline_arg, str_fbcon);
 				strcat(cmdline_arg, params->cfg->fbcon);
 			}
